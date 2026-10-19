@@ -15,9 +15,9 @@ diários com checklists. Começa na segunda-feira.
 ## Dados que NÃO devem ser alterados sem pedido do Eric
 - Dieta: 6 refeições/dia, ~2.800 kcal, ~160g proteína (constante `MEALS`).
   Restrições: nada de pasta de amendoim; comida simples/barata; whey permitido.
-- Treinos (constante `DAYS`): Seg=Musculação A (peito/ombro/tríceps),
-  Ter=corrida 1:3, Qua=Musculação B (inferiores), Qui=corrida 1:2,
-  Sex=Musculação C (costas/bíceps), Sáb=corrida 1:1 + HIIT abdominal, Dom=descanso.
+- Treinos (constante `DAYS`): Seg=Musculação B (inferiores), Ter=corrida 1:3,
+  Qua=descanso (Eric não treina às quartas), Qui=Musculação A (peito/ombro/tríceps),
+  Sex=corrida 1:2, Sáb=Musculação C (costas/bíceps), Dom=corrida 1:1 + HIIT abdominal.
   Treino às 18h20. Zonas de FC: FCmáx ≈ 187 bpm (Tanaka, 30 anos); Z1 94–110, Z3 131–148.
 - Links de vídeo dos exercícios (constante `V`): extraídos do PDF oficial do
   Time Híbrido — manter como estão.
