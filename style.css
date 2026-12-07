@@ -93,3 +93,34 @@ header { margin-bottom:14px; }
 .domin { color:var(--lime); font-size:13px; margin-top:8px; font-weight:700; }
 .big-pct { font-weight:800; font-size:18px; color:var(--mint); }
 .big-pct.full { color:var(--lime); }
+.timer-card {
+  margin: 4px 0 14px; padding: 12px; border-radius: 14px;
+  background: var(--bg); border: 1.5px solid var(--line);
+}
+.timer-card.running.work, .timer-card.running.hiit { border-color: var(--danger); }
+.timer-card.running.easy { border-color: var(--mint); }
+.timer-card.done { border-color: var(--lime); }
+.timer-meta { color: var(--dim); font-size: 11px; font-weight: 700; }
+.timer-phase {
+  text-align: center; font-weight: 800; font-size: 15px;
+  margin-top: 8px; color: var(--mint);
+}
+.timer-card.work .timer-phase, .timer-card.hiit .timer-phase { color: var(--danger); }
+.timer-card.done .timer-phase { color: var(--lime); }
+.timer-clock {
+  text-align: center; font-size: 52px; font-weight: 900;
+  letter-spacing: 1px; font-variant-numeric: tabular-nums;
+  line-height: 1.1; margin: 4px 0 2px; color: var(--text);
+}
+.timer-card.work .timer-clock, .timer-card.hiit .timer-clock { color: var(--danger); }
+.timer-card.easy.running .timer-clock { color: var(--mint); }
+.timer-card.done .timer-clock { color: var(--lime); }
+.timer-next { text-align: center; color: var(--dim); font-size: 12px; margin-bottom: 8px; }
+.timer-bar { margin-top: 4px; }
+.timer-actions { display: flex; gap: 8px; margin-top: 12px; }
+.timer-btn {
+  flex: 1; padding: 11px 0; border-radius: 12px; border: 1.5px solid var(--line);
+  background: var(--card); color: var(--text); font-size: 13px; font-weight: 800;
+  cursor: pointer; font-family: inherit;
+}
+.timer-btn.primary { background: var(--mint); color: var(--bg); border-color: var(--mint); }

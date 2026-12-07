@@ -13,7 +13,28 @@ export const TOTAL_KCAL = MEALS.reduce((s,m)=>s+m.kcal,0);
 export const TOTAL_PROT = MEALS.reduce((s,m)=>s+m.prot,0);
 export const WATER_GOAL_ML = 3000;
 export const BOTTLE_SIZES = [ {ml:473,label:"473ml"}, {ml:709,label:"709ml"}, {ml:1064,label:"1L"} ];
+export const GYM_REST_SECONDS = 60;
 const RUN_ZONES = "Suas zonas (30 anos · FCmáx ≈ 187 bpm): Z1 leve = 94–110 bpm (conversa fácil) · Z3 moderado = 131–148 bpm (conversa difícil)";
+
+function runPhases({ work, rest, rounds, hiit }) {
+  const phases = [{ label:"Aquecimento · Z1", seconds:300, kind:"easy" }];
+  for (let i = 1; i <= rounds; i++) {
+    phases.push({ label:`Forte · Z3 · ${i}/${rounds}`, seconds:work, kind:"work" });
+    phases.push({ label:`Leve · Z1 · ${i}/${rounds}`, seconds:rest, kind:"easy" });
+  }
+  phases.push({ label:"Desaquecimento · Z1", seconds:300, kind:"easy" });
+  if (hiit) {
+    const moves = ["Crunch", "Elevação de pernas", "Remador", "Prancha"];
+    for (let r = 1; r <= 2; r++) {
+      moves.forEach((m, idx) => {
+        phases.push({ label:`HIIT ${r}/2 · ${m}`, seconds:20, kind:"hiit" });
+        const last = r === 2 && idx === moves.length - 1;
+        if (!last) phases.push({ label:"Pausa HIIT · 10s", seconds:10, kind:"easy" });
+      });
+    }
+  }
+  return phases;
+}
 const V = {
   aqSup:"https://www.youtube.com/watch?v=M8goKw7_-tU",
   aqDinamico:"https://www.youtube.com/watch?v=n3oSXWHxRZc",
@@ -41,6 +62,7 @@ const V = {
 };
 export const DAYS = [
   { id:"seg", label:"SEG", title:"Musculação B", subtitle:"Membros inferiores", type:"gym",
+    restSeconds: GYM_REST_SECONDS,
     note:"Descanse 45s–1min entre séries. Amplitude completa vale mais que carga alta.",
     blocks:[
       {t:"Aquecimento: flexibilidade e mobilidade de inferiores", v:V.bMob},
@@ -52,6 +74,7 @@ export const DAYS = [
       {t:"Bi-set 3x: 15 cadeira abdutora + 15 panturrilha em pé (45s)", v:V.bAbd, v2:V.bPant},
     ]},
   { id:"ter", label:"TER", title:"Corrida intervalada 1:3", subtitle:"≈ 24 minutos · moderado", type:"run", note:RUN_ZONES,
+    runPhases: runPhases({ work:30, rest:90, rounds:7 }),
     blocks:[
       {t:"Aquecimento dinâmico: 5 min caminhada/trote leve (Z1)", v:V.aqDinamico},
       {t:"7x: 30 seg forte (Z3) + 90 seg leve (Z1)", v:V.run13},
@@ -65,6 +88,7 @@ export const DAYS = [
       {t:"Preparar as marmitas / compras do resto da semana"},
     ]},
   { id:"qui", label:"QUI", title:"Musculação A", subtitle:"Peito, ombro e tríceps", type:"gym",
+    restSeconds: GYM_REST_SECONDS,
     note:"Descanse 90s entre os bi-sets. Escolha cargas que deixem as últimas 3 repetições difíceis mas com técnica limpa.",
     blocks:[
       {t:"Aquecimento: mobilidade de ombros e braços — 5 min", v:V.aqSup},
@@ -74,12 +98,14 @@ export const DAYS = [
       {t:"Bi-set 3x: 15 voador polia alta + 15 tríceps coice c/ halteres", v:V.a5},
     ]},
   { id:"sex", label:"SEX", title:"Corrida intervalada 1:2", subtitle:"≈ 26 minutos · moderado", type:"run", note:RUN_ZONES,
+    runPhases: runPhases({ work:45, rest:90, rounds:7 }),
     blocks:[
       {t:"Aquecimento dinâmico: 5 min caminhada/trote leve (Z1)", v:V.aqDinamico},
       {t:"7x: 45 seg forte (Z3) + 90 seg leve (Z1)", v:V.run12},
       {t:"Desaquecimento: 5 min bem leve (Z1)", v:V.intensidade},
     ]},
   { id:"sab", label:"SÁB", title:"Musculação C", subtitle:"Costas e bíceps", type:"gym",
+    restSeconds: GYM_REST_SECONDS,
     note:"Na remada cavalinho: 6 repetições pesadas + 12 leves na mesma série — 2 min de descanso.",
     blocks:[
       {t:"Aquecimento: mobilidade de ombros e costas — 5 min", v:V.aqSup},
@@ -89,6 +115,7 @@ export const DAYS = [
       {t:"3x15 bíceps martelo (45s)", v:V.cMartelo},
     ]},
   { id:"dom", label:"DOM", title:"Corrida 1:1 + HIIT abdominal", subtitle:"≈ 24 min corrida + 4 min abdômen", type:"run",
+    runPhases: runPhases({ work:60, rest:60, rounds:7, hiit:true }),
     note:RUN_ZONES + " · No HIIT: 20s de exercício + 10s de descanso, sem parar.",
     blocks:[
       {t:"Aquecimento dinâmico: 5 min leve (Z1)", v:V.aqDinamico},

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { MEALS, TOTAL_KCAL, TOTAL_PROT, WATER_GOAL_ML, BOTTLE_SIZES, DAYS, STORE_KEY, SYNC_CODE, emptyWeek, bottlesGoal, dayProgress, weekProgress } from "./data.js";
+import { MEALS, TOTAL_KCAL, TOTAL_PROT, WATER_GOAL_ML, BOTTLE_SIZES, DAYS, GYM_REST_SECONDS, STORE_KEY, SYNC_CODE, emptyWeek, bottlesGoal, dayProgress, weekProgress } from "./data.js";
 
 // ---------------- estado ----------------
 let store;
@@ -176,6 +176,301 @@ window.saveCarga = (exId, rawVal) => {
   save(); render();
 };
 
+// ---------------- timer de treino ----------------
+const timer = {
+  dayId: null,
+  mode: null, // rest | run
+  running: false,
+  done: false,
+  phaseIndex: 0,
+  remaining: 0,
+  phaseTotal: 0,
+  endsAt: null,
+};
+let timerInterval = null;
+let audioCtx = null;
+let wakeLock = null;
+
+function fmtTime(s) {
+  s = Math.max(0, Math.floor(s));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function timerPhases(day) { return (day && day.runPhases) || []; }
+function timerKind(day) {
+  if (!day) return null;
+  if (day.type === "gym") return "rest";
+  if (day.type === "run") return "run";
+  return null;
+}
+function currentPhase(day) { return timerPhases(day)[timer.phaseIndex] || null; }
+function liveRemaining() {
+  if (timer.running && timer.endsAt) return Math.max(0, Math.ceil((timer.endsAt - Date.now()) / 1000));
+  return timer.remaining;
+}
+function overallRunProgress(day) {
+  const phases = timerPhases(day);
+  if (!phases.length) return 0;
+  const total = phases.reduce((s, p) => s + p.seconds, 0);
+  const done = phases.slice(0, timer.phaseIndex).reduce((s, p) => s + p.seconds, 0);
+  const elapsedInPhase = Math.max(0, timer.phaseTotal - liveRemaining());
+  return Math.min(100, Math.round(((done + elapsedInPhase) / total) * 100));
+}
+
+function ensureAudio() {
+  if (audioCtx) return;
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+}
+function beep(kind) {
+  ensureAudio();
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  try {
+    if (audioCtx) {
+      const now = audioCtx.currentTime;
+      const freqs = kind === "work" || kind === "hiit" ? [880, 1174] : kind === "done" ? [523, 659, 784] : [523];
+      freqs.forEach((f, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = "sine";
+        o.frequency.value = f;
+        o.connect(g); g.connect(audioCtx.destination);
+        const t0 = now + i * 0.12;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+        o.start(t0); o.stop(t0 + 0.18);
+      });
+    }
+  } catch (e) {}
+  if (navigator.vibrate) {
+    navigator.vibrate(kind === "done" ? [200, 80, 200, 80, 220] : kind === "work" || kind === "hiit" ? [160, 40, 160] : [180]);
+  }
+}
+async function requestWakeLock() {
+  try {
+    if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+  } catch (e) {}
+}
+function releaseWakeLock() {
+  if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+}
+
+function initTimerForDay(day, { keepIfSame } = {}) {
+  if (keepIfSame && timer.dayId === day.id && timer.mode) return;
+  const mode = timerKind(day);
+  timer.dayId = day.id;
+  timer.mode = mode;
+  timer.running = false;
+  timer.done = false;
+  timer.phaseIndex = 0;
+  timer.endsAt = null;
+  if (mode === "rest") {
+    timer.remaining = day.restSeconds || GYM_REST_SECONDS;
+    timer.phaseTotal = timer.remaining;
+  } else if (mode === "run") {
+    const p = timerPhases(day)[0];
+    timer.remaining = p ? p.seconds : 0;
+    timer.phaseTotal = timer.remaining;
+  } else {
+    timer.remaining = 0;
+    timer.phaseTotal = 0;
+  }
+}
+
+function startTimerLoop() {
+  clearInterval(timerInterval);
+  timerInterval = setInterval(onTimerTick, 200);
+}
+function stopTimerLoop() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+}
+function onTimerTick() {
+  if (!timer.running) return;
+  const left = liveRemaining();
+  timer.remaining = left;
+  if (left <= 0) {
+    timer.remaining = 0;
+    finishPhase();
+  } else {
+    updateTimerLive();
+  }
+}
+function finishPhase() {
+  const day = DAYS.find(d => d.id === timer.dayId);
+  if (!day) return;
+  if (timer.mode === "rest") {
+    timer.running = false;
+    timer.done = true;
+    timer.endsAt = null;
+    stopTimerLoop();
+    releaseWakeLock();
+    beep("done");
+    patchTimerCard();
+    return;
+  }
+  const phases = timerPhases(day);
+  if (timer.phaseIndex >= phases.length - 1) {
+    timer.running = false;
+    timer.done = true;
+    timer.endsAt = null;
+    stopTimerLoop();
+    releaseWakeLock();
+    beep("done");
+    patchTimerCard();
+    return;
+  }
+  timer.phaseIndex += 1;
+  const next = phases[timer.phaseIndex];
+  timer.phaseTotal = next.seconds;
+  timer.remaining = next.seconds;
+  timer.endsAt = Date.now() + next.seconds * 1000;
+  beep(next.kind || "easy");
+  patchTimerCard();
+}
+
+window.timerStart = () => {
+  const day = DAYS.find(d => d.id === dayId);
+  if (!timerKind(day)) return;
+  ensureAudio();
+  if (timer.dayId !== dayId || !timer.mode || (timer.done && timer.mode === "rest")) {
+    initTimerForDay(day);
+  }
+  if (timer.done && timer.mode === "run") return;
+  if (timer.remaining <= 0 && timer.mode === "rest") initTimerForDay(day);
+  timer.running = true;
+  timer.done = false;
+  timer.endsAt = Date.now() + liveRemaining() * 1000;
+  startTimerLoop();
+  requestWakeLock();
+  const phase = currentPhase(day);
+  beep(timer.mode === "run" ? (phase && phase.kind) || "easy" : "easy");
+  patchTimerCard();
+};
+window.timerPause = () => {
+  if (!timer.running) return;
+  timer.remaining = liveRemaining();
+  timer.running = false;
+  timer.endsAt = null;
+  stopTimerLoop();
+  releaseWakeLock();
+  patchTimerCard();
+};
+window.timerReset = () => {
+  const day = DAYS.find(d => d.id === dayId);
+  stopTimerLoop();
+  releaseWakeLock();
+  initTimerForDay(day);
+  patchTimerCard();
+};
+window.timerSkip = () => {
+  const day = DAYS.find(d => d.id === dayId);
+  if (!day || timer.mode !== "run" || timer.dayId !== dayId) return;
+  if (timer.done) return;
+  timer.running = true;
+  timer.remaining = 0;
+  timer.endsAt = Date.now();
+  finishPhase();
+  if (timer.done) return;
+  timer.running = true;
+  startTimerLoop();
+  requestWakeLock();
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    if (timer.running) {
+      onTimerTick();
+      requestWakeLock();
+    }
+  }
+});
+
+function timerCardHTML(day) {
+  const mode = timerKind(day);
+  if (!mode) return "";
+  const active = timer.dayId === day.id && timer.mode === mode;
+  const running = active && timer.running;
+  const done = active && timer.done;
+  const remaining = active ? liveRemaining() : (mode === "rest" ? (day.restSeconds || GYM_REST_SECONDS) : (timerPhases(day)[0] || {}).seconds || 0);
+  const phaseTotal = active ? timer.phaseTotal : remaining;
+  const phasePct = phaseTotal ? Math.max(0, Math.min(100, ((phaseTotal - remaining) / phaseTotal) * 100)) : 0;
+
+  if (mode === "rest") {
+    const title = done ? "Descanso acabou" : running ? "Descansando" : "Timer de descanso";
+    return `
+    <div id="timer-card" class="timer-card ${running ? "running" : ""} ${done ? "done" : ""}">
+      <div class="row-between">
+        <span class="card-title">⏱ ${title}</span>
+        <span class="timer-meta">1 min entre séries</span>
+      </div>
+      <div class="timer-clock" id="timer-clock" aria-live="polite">${fmtTime(remaining)}</div>
+      <div class="bar-outer timer-bar"><div class="bar-inner" id="timer-bar" style="width:${phasePct}%"></div></div>
+      <div class="timer-actions">
+        ${running
+          ? `<button class="timer-btn" onclick="timerPause()">Pausar</button>`
+          : `<button class="timer-btn primary" onclick="timerStart()">${done ? "Descansar de novo" : remaining < (day.restSeconds || GYM_REST_SECONDS) && remaining > 0 ? "Continuar" : "Iniciar 1:00"}</button>`}
+        <button class="timer-btn" onclick="timerReset()">Reiniciar</button>
+      </div>
+    </div>`;
+  }
+
+  const phases = timerPhases(day);
+  const idx = active ? timer.phaseIndex : 0;
+  const phase = phases[idx];
+  const next = phases[idx + 1];
+  const kind = done ? "done" : (phase && phase.kind) || "easy";
+  const label = done ? "Treino concluído 🐊" : (phase && phase.label) || "";
+  const nextLabel = done ? "" : (next ? "próximo: " + next.label : "próximo: fim do treino");
+  const weekPct = active ? overallRunProgress(day) : 0;
+  const title = running ? "Corrida em andamento" : done ? "Timer" : "Timer da corrida";
+  const pausedMid = active && !running && !done && (idx > 0 || remaining < phaseTotal);
+  return `
+    <div id="timer-card" class="timer-card ${kind} ${running ? "running" : ""} ${done ? "done" : ""}">
+      <div class="row-between">
+        <span class="card-title">⏱ ${title}</span>
+        <span class="timer-meta">${idx + 1}/${phases.length} · ${weekPct}%</span>
+      </div>
+      <div class="timer-phase" id="timer-phase">${esc(label)}</div>
+      <div class="timer-clock" id="timer-clock" aria-live="polite">${done ? "0:00" : fmtTime(remaining)}</div>
+      <div class="timer-next" id="timer-next">${esc(nextLabel)}</div>
+      <div class="bar-outer timer-bar"><div class="bar-inner" id="timer-bar" style="width:${done ? 100 : phasePct}%"></div></div>
+      <div class="timer-actions">
+        ${done
+          ? `<button class="timer-btn primary" onclick="timerReset()">Recomeçar</button>`
+          : running
+            ? `<button class="timer-btn" onclick="timerPause()">Pausar</button>
+               <button class="timer-btn" onclick="timerSkip()">Pular</button>`
+            : `<button class="timer-btn primary" onclick="timerStart()">${pausedMid ? "Continuar" : "Iniciar treino"}</button>`}
+        ${done ? "" : `<button class="timer-btn" onclick="timerReset()">Reiniciar</button>`}
+      </div>
+    </div>`;
+}
+
+function updateTimerLive() {
+  if (timer.dayId !== dayId) return;
+  const clock = document.getElementById("timer-clock");
+  const bar = document.getElementById("timer-bar");
+  if (!clock) return;
+  clock.textContent = fmtTime(liveRemaining());
+  if (bar && timer.phaseTotal) {
+    const pct = Math.max(0, Math.min(100, ((timer.phaseTotal - liveRemaining()) / timer.phaseTotal) * 100));
+    bar.style.width = pct + "%";
+  }
+  const day = DAYS.find(d => d.id === dayId);
+  if (day && timer.mode === "run") {
+    const meta = document.querySelector("#timer-card .timer-meta");
+    if (meta) meta.textContent = `${timer.phaseIndex + 1}/${timerPhases(day).length} · ${overallRunProgress(day)}%`;
+  }
+}
+function patchTimerCard() {
+  const day = DAYS.find(d => d.id === dayId);
+  const el = document.getElementById("timer-card");
+  const html = timerCardHTML(day);
+  if (!el) return;
+  if (!html) { el.remove(); return; }
+  el.outerHTML = html;
+}
+
 // ---------------- render ----------------
 function render() {
   const day = DAYS.find(d => d.id === dayId);
@@ -278,6 +573,7 @@ function render() {
       <span class="card-title">${day.type==="run"?"🏃 Corrida":day.type==="gym"?"🏋️ Musculação":"😴 Recuperação"} · ${day.type==="rest"?"hoje é sagrado":"18h20"}</span>
     </div>
     <p class="note">${esc(day.note)}</p>
+    ${timerCardHTML(day)}
     <div class="stack" style="margin-top:0">
       ${day.blocks.map((b,i) => {
         const c = !!dd.workout[i];
