@@ -220,13 +220,39 @@ function ensureAudio() {
   if (audioCtx) return;
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
 }
+// Som de fim do timer: arpejo suave tipo sininho (mi–sol–dó), com ataque macio e cauda longa.
+function chime() {
+  const now = audioCtx.currentTime;
+  const master = audioCtx.createGain();
+  master.gain.value = 0.9;
+  master.connect(audioCtx.destination);
+  [659.25, 783.99, 1046.5].forEach((f, i) => {
+    const t0 = now + i * 0.16;
+    const dur = 1.6 - i * 0.15;
+    // fundamental + um harmônico bem baixinho pra dar brilho de sino
+    [[f, 0.09], [f * 2, 0.018]].forEach(([freq, peak]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = "sine";
+      o.frequency.value = freq;
+      o.connect(g); g.connect(master);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    });
+  });
+}
+
 function beep(kind) {
   ensureAudio();
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   try {
-    if (audioCtx) {
+    if (audioCtx && kind === "done") {
+      chime();
+    } else if (audioCtx) {
       const now = audioCtx.currentTime;
-      const freqs = kind === "work" || kind === "hiit" ? [880, 1174] : kind === "done" ? [523, 659, 784] : [523];
+      const freqs = kind === "work" || kind === "hiit" ? [880, 1174] : [523];
       freqs.forEach((f, i) => {
         const o = audioCtx.createOscillator();
         const g = audioCtx.createGain();
